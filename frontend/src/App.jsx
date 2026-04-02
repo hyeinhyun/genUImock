@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import JsxParser from 'react-jsx-parser';
 
 const DEFAULT_API_BASE = 'http://127.0.0.1:8000/v1';
+const SYSTEM_PROMPT =
+  '당신은 JSX 생성기다. 반드시 하나의 유효한 JSX 문자열만 반환해라. 설명/코드블록 금지.';
 
 export default function App() {
   const [prompt, setPrompt] = useState('파란 배경 카드 하나를 JSX로 만들어줘');
@@ -9,8 +11,17 @@ export default function App() {
   const [jsxText, setJsxText] = useState('<div>LLM 응답이 여기에 표시됩니다.</div>');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [chatLogs, setChatLogs] = useState([
+    { role: 'assistant', content: '원하는 UI를 자연어로 입력한 뒤 “보내기”를 눌러보세요.' },
+  ]);
 
   const requestJsx = async () => {
+    if (!prompt.trim()) {
+      return;
+    }
+
+    const userMessage = { role: 'user', content: prompt.trim() };
+    setChatLogs((prev) => [...prev, userMessage]);
     setLoading(true);
     setError('');
 
@@ -26,10 +37,9 @@ export default function App() {
           messages: [
             {
               role: 'system',
-              content:
-                '당신은 JSX 생성기다. 반드시 하나의 유효한 JSX 문자열만 반환해라. 설명/코드블록 금지.',
+              content: SYSTEM_PROMPT,
             },
-            { role: 'user', content: prompt },
+            userMessage,
           ],
         }),
       });
@@ -46,57 +56,179 @@ export default function App() {
       }
 
       setJsxText(text);
+      setChatLogs((prev) => [...prev, { role: 'assistant', content: text }]);
     } catch (e) {
       setError(e.message);
+      setChatLogs((prev) => [...prev, { role: 'assistant', content: `오류: ${e.message}` }]);
     } finally {
       setLoading(false);
     }
   };
 
+  const modelInputPreview = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          model: 'jsx-llm',
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: prompt.trim() || '(입력 대기 중)' },
+          ],
+        },
+        null,
+        2,
+      ),
+    [prompt],
+  );
+
   return (
-    <div style={{ fontFamily: 'sans-serif', maxWidth: 900, margin: '24px auto', padding: 16 }}>
-      <h2>vLLM(OpenAI API) → React JSX Renderer</h2>
+    <div
+      style={{
+        fontFamily: 'sans-serif',
+        display: 'flex',
+        minHeight: '100vh',
+        gap: 16,
+        padding: 16,
+        boxSizing: 'border-box',
+        background: '#f6f8fb',
+      }}
+    >
+      <section
+        style={{
+          flex: 1,
+          background: '#fff',
+          borderRadius: 12,
+          border: '1px solid #e5e7eb',
+          padding: 16,
+          display: 'flex',
+          flexDirection: 'column',
+          minWidth: 0,
+        }}
+      >
+        <h2 style={{ marginTop: 0 }}>왼쪽: 채팅 + 모델 전달/응답</h2>
 
-      <label>
-        API Base URL
-        <input
-          style={{ width: '100%', marginTop: 4, marginBottom: 12, padding: 8 }}
-          value={apiBase}
-          onChange={(e) => setApiBase(e.target.value)}
-          placeholder="http://YOUR_FIXED_IP:8000/v1"
-        />
-      </label>
+        <label>
+          API Base URL
+          <input
+            style={{ width: '100%', marginTop: 4, marginBottom: 12, padding: 8 }}
+            value={apiBase}
+            onChange={(e) => setApiBase(e.target.value)}
+            placeholder="http://YOUR_FIXED_IP:8000/v1"
+          />
+        </label>
 
-      <label>
-        Prompt
+        <div style={{ marginBottom: 8, fontWeight: 600 }}>채팅 입력</div>
         <textarea
-          style={{ width: '100%', marginTop: 4, marginBottom: 12, padding: 8, minHeight: 90 }}
+          style={{ width: '100%', marginBottom: 8, padding: 8, minHeight: 90 }}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
+          placeholder="예: 다크모드 가격 카드 만들어줘"
         />
-      </label>
 
-      <button disabled={loading} onClick={requestJsx} style={{ padding: '8px 14px' }}>
-        {loading ? '요청 중...' : 'JSX 생성'}
-      </button>
+        <button disabled={loading} onClick={requestJsx} style={{ padding: '8px 14px', width: 110 }}>
+          {loading ? '요청 중...' : '보내기'}
+        </button>
 
-      {error && <p style={{ color: 'crimson' }}>{error}</p>}
+        {error && <p style={{ color: 'crimson', marginBottom: 8 }}>{error}</p>}
 
-      <h3>Raw JSX</h3>
-      <pre style={{ background: '#111', color: '#fff', padding: 12, borderRadius: 8, overflowX: 'auto' }}>
-        {jsxText}
-      </pre>
+        <h3 style={{ marginBottom: 8 }}>모델로 전달되는 최종 Prompt</h3>
+        <pre
+          style={{
+            background: '#111827',
+            color: '#f9fafb',
+            padding: 12,
+            borderRadius: 8,
+            overflowX: 'auto',
+            maxHeight: 180,
+          }}
+        >
+          {modelInputPreview}
+        </pre>
 
-      <h3>Rendered</h3>
-      <div style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12 }}>
-        <JsxParser
-          jsx={jsxText}
-          renderInWrapper={false}
-          blacklistedTags={['script']}
-          blacklistedAttrs={['onError', 'onLoad']}
-          components={{}}
-        />
-      </div>
+        <h3 style={{ marginBottom: 8 }}>채팅 / 모델 Response</h3>
+        <div
+          style={{
+            border: '1px solid #e5e7eb',
+            borderRadius: 8,
+            padding: 12,
+            flex: 1,
+            overflowY: 'auto',
+            background: '#fafafa',
+          }}
+        >
+          {chatLogs.map((msg, idx) => {
+            const isUser = msg.role === 'user';
+            return (
+              <div
+                key={`${msg.role}-${idx}`}
+                style={{
+                  marginBottom: 10,
+                  display: 'flex',
+                  justifyContent: isUser ? 'flex-end' : 'flex-start',
+                }}
+              >
+                <div
+                  style={{
+                    maxWidth: '85%',
+                    whiteSpace: 'pre-wrap',
+                    background: isUser ? '#dbeafe' : '#e5e7eb',
+                    borderRadius: 10,
+                    padding: '8px 10px',
+                    fontSize: 14,
+                  }}
+                >
+                  <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>
+                    {isUser ? 'USER' : 'MODEL'}
+                  </div>
+                  {msg.content}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section
+        style={{
+          flex: 1,
+          background: '#fff',
+          borderRadius: 12,
+          border: '1px solid #e5e7eb',
+          padding: 16,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        <h2 style={{ marginTop: 0 }}>오른쪽: 렌더링 결과</h2>
+        <p style={{ marginTop: 0, color: '#6b7280' }}>모델이 생성한 JSX를 그대로 렌더링합니다.</p>
+
+        <h3 style={{ marginBottom: 8 }}>Raw JSX</h3>
+        <pre
+          style={{
+            background: '#111827',
+            color: '#f9fafb',
+            padding: 12,
+            borderRadius: 8,
+            overflowX: 'auto',
+            maxHeight: 180,
+          }}
+        >
+          {jsxText}
+        </pre>
+
+        <h3 style={{ marginBottom: 8 }}>Rendered</h3>
+        <div style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12, flex: 1, overflow: 'auto' }}>
+          <JsxParser
+            jsx={jsxText}
+            renderInWrapper={false}
+            blacklistedTags={['script']}
+            blacklistedAttrs={['onError', 'onLoad']}
+            components={{}}
+          />
+        </div>
+      </section>
     </div>
   );
 }
