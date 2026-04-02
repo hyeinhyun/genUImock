@@ -5,10 +5,32 @@ const DEFAULT_API_BASE = 'http://127.0.0.1:8000/v1';
 const SYSTEM_PROMPT =
   '당신은 JSX 생성기다. 반드시 하나의 유효한 JSX 문자열만 반환해라. 설명/코드블록 금지.';
 
+function normalizeJsx(raw) {
+  if (!raw) {
+    return '';
+  }
+
+  let text = raw.trim();
+
+  // LLM이 자주 붙이는 markdown code fence 제거
+  text = text.replace(/^```(?:jsx|tsx|javascript|js)?\s*/i, '').replace(/\s*```$/, '');
+
+  // 문자열 형태로 이스케이프된 줄바꿈/탭 복원
+  text = text.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+
+  // 루트 노드가 여러 개인 경우를 대비해 Fragment로 감싼다.
+  if (!text.startsWith('<>') && !text.startsWith('<React.Fragment>')) {
+    text = `<>\n${text}\n</>`;
+  }
+
+  return text;
+}
+
 export default function App() {
   const [prompt, setPrompt] = useState('파란 배경 카드 하나를 JSX로 만들어줘');
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
   const [jsxText, setJsxText] = useState('<div>LLM 응답이 여기에 표시됩니다.</div>');
+  const [renderError, setRenderError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [chatLogs, setChatLogs] = useState([
@@ -56,6 +78,7 @@ export default function App() {
       }
 
       setJsxText(text);
+      setRenderError('');
       setChatLogs((prev) => [...prev, { role: 'assistant', content: text }]);
     } catch (e) {
       setError(e.message);
@@ -81,6 +104,8 @@ export default function App() {
       ),
     [prompt],
   );
+
+  const normalizedJsx = useMemo(() => normalizeJsx(jsxText), [jsxText]);
 
   return (
     <div
@@ -215,17 +240,21 @@ export default function App() {
             maxHeight: 180,
           }}
         >
-          {jsxText}
+          {normalizedJsx}
         </pre>
 
         <h3 style={{ marginBottom: 8 }}>Rendered</h3>
         <div style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12, flex: 1, overflow: 'auto' }}>
+          {renderError && <p style={{ color: 'crimson', marginTop: 0 }}>렌더 오류: {renderError}</p>}
           <JsxParser
-            jsx={jsxText}
+            jsx={normalizedJsx}
             renderInWrapper={false}
             blacklistedTags={['script']}
             blacklistedAttrs={['onError', 'onLoad']}
             components={{}}
+            bindings={{}}
+            onError={(err) => setRenderError(err.message)}
+            renderError={({ error }) => <pre style={{ color: 'crimson' }}>{error.message}</pre>}
           />
         </div>
       </section>
